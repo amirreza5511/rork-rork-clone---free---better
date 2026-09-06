@@ -1,0 +1,28 @@
+{
+  "section": 19,
+  "sectionName": "Acceptance Verification (post-execution, checklist-driven)",
+  "closedAt": "2026-07-29",
+  "evidenceLocation": "docs/aun-reasoning/",
+  "auditFindings": {
+    "alreadyExisted": [],
+    "genuinelyMissing": ["Entire module did not exist before this pass \u2014 built from scratch per plan section 19."]
+  },
+  "workDoneThisPass": [
+    "Created reasoningCore/acceptanceVerification.ts (both platforms, byte-identical): verifyAcceptance() walks every RequirementChecklist item and classifies verified/incomplete/violated against the real filesTouched set (never against a raw build-success boolean); dropped items with a reason are treated as resolved; unrequestedChanges is always surfaced from likelyProjectAreas drift. summarizeAcceptance() renders a non-boolean compact line.",
+    "acceptanceVerification.contract.test.ts (both platforms, 8/8 passing): accepted/incomplete/violated/unrequested-drift/dropped-as-resolved/no-checklist-degradation/never-a-bare-boolean/build-passing-alone-is-not-sufficient cases.",
+    "Production wiring \u2014 Expo (buildEngine.ts): computed right before the Phase 6 calibration record, using the real files/patchReport produced by this request; result now feeds calibrationRecord.verificationResult directly (replacing the previous hardcoded \"unverified\" placeholder with a real acceptance-derived value) \u2014 a genuine behavioral change to Phase 6's own calibration ledger, and a decision is logged.",
+    "Production wiring \u2014 web (aiEngine.ts): computed immediately after the critic approves the plan (pre-execution plan check, since streamBuild's raw-text execution path doesn't expose a structured post-execution file list to this call site), logged as a decision. Documented asymmetry below."
+  ],
+  "knownLimitations": [
+    "Web wiring checks the plan's filesToChange (a plan-time proxy) rather than the actually-executed post-generation file list, because aiEngine.ts's streamBuild() returns raw completion text through a separate code path with no structured post-execution hook at this call site \u2014 documented, not hidden. Expo's wiring is the stronger of the two (uses real post-generation files/patchReport).",
+    "The \u22641-model-call-per-unresolved-item semantic judgment step from the plan is NOT implemented \u2014 deterministic token-overlap matching only, same documented-gap convention as critic.ts/rootCause.ts/strategy.ts.",
+    "No dedicated end-to-end behavioral test proves the wiring's calibration-ledger effect beyond type-check + the module's own contract tests."
+  ],
+  "testCommandsRun": [
+    "cd expo && bun test lib/reasoningCore/acceptanceVerification.contract.test.ts -> 8/8 pass, 17 expect() calls",
+    "cd web && bun test src/lib/reasoningCore/acceptanceVerification.contract.test.ts -> 8/8 pass, 17 expect() calls",
+    "cd expo && bun test (full suite) -> 203 pass / 1 fail (pre-existing unrelated calibrationLedger full-suite-only flake) / 890 expect() calls / 28 files",
+    "cd web && bun test src/lib/reasoningCore/ -> 178 pass / 0 fail / 806 expect() calls / 24 files"
+  ],
+  "closureDeclaration": "Section 19 CLOSED: module built, contract-tested, and wired into both platforms' real request pipeline with a genuine behavioral effect on Phase 6's calibration ledger (Expo) and a logged pre-execution acceptance check (web, with its file-list limitation honestly documented)."
+}

@@ -1,0 +1,24 @@
+{
+  "phase": "Phase 1 — Semantic Understanding Contract",
+  "regenerated": true,
+  "regeneratedAt": "2026-07-29T22:00:00.000Z",
+  "regeneratedReason": "Original phase1-manifest.json lived only under the now-abandoned .rork/aun1/ location and was not independently re-derivable byte-for-exact-byte in this session. This file records only what could be freshly re-verified: that Phase 1 exists, is wired, and its contract tests pass. Historical exact pass/fail counts from the original Phase 1 closure are marked exactValueUnavailable below rather than guessed.",
+  "filesConfirmedPresent": [
+    "expo/lib/reasoningCore/understanding.ts",
+    "expo/lib/reasoningCore/understanding.contract.test.ts",
+    "web/src/lib/reasoningCore/understanding.ts",
+    "web/src/lib/reasoningCore/understanding.contract.test.ts"
+  ],
+  "productionCallSites": {
+    "expo": "expo/lib/buildEngine.ts::runBuildChat calls runUnderstanding() before any context selection",
+    "web": "web/src/services/aiEngine.ts::streamChat calls runUnderstanding() before any context selection"
+  },
+  "historicalExactCounts": {
+    "exactValueUnavailable": true,
+    "note": "The original 30-request labeled corpus pass rate and fast-path call-count assertions from the initial Phase 1 close-out cannot be reprinted verbatim without re-running that exact historical session; re-verify via the commands below instead of trusting a remembered number."
+  },
+  "reverificationCommand": {
+    "expo": "cd expo && bun test lib/reasoningCore/understanding.contract.test.ts lib/reasoningCore/phase1Corpus.test.ts",
+    "web": "cd web && bun test src/lib/reasoningCore/understanding.contract.test.ts src/lib/reasoningCore/phase1Corpus.test.ts"
+  }
+}

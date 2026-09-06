@@ -1,0 +1,83 @@
+{
+  "phase": 5,
+  "phaseName": "Persistent Clarification and User Override",
+  "planReference": ".rork/plans/add-self-checking-reasoning-to-aun-confi_1785270276723.plan.md, section 4 (Phase 5)",
+  "evidenceLocation": "docs/aun-reasoning/ (never .rork/aun1/)",
+  "closedAt": "2026-07-29",
+  "regenerated": false,
+  "summary": "A PendingCheckpoint is created (and durably persisted, AsyncStorage on Expo / localStorage on web) whenever Phase 1's requiresClarification or Phase 3's sufficiency 'clarify' action fires. The NEXT message for that project is checked against the open checkpoint BEFORE Phase 1 runs at all, classified into one of 5 OverrideChoice types (answer / continue_with_assumptions / minimal_safe_scope / show_assumptions_first / cancel), and resumes the ORIGINAL request (never the literal reply) so the user is never asked to retype anything. A project can only have one open checkpoint at a time (saveCheckpoint always overwrites).",
+
+  "filesAdded": {
+    "expo": ["expo/lib/reasoningCore/clarification.ts", "expo/lib/clarificationStore.ts", "expo/lib/reasoningCore/clarification.contract.test.ts"],
+    "web": ["web/src/lib/reasoningCore/clarification.ts", "web/src/lib/clarificationStore.ts", "web/src/lib/reasoningCore/clarification.contract.test.ts"]
+  },
+
+  "decisionTimelineAdditions": {
+    "newEventKinds": ["clarification_resolved", "clarification_state_error"],
+    "addedToExpo": "expo/lib/decisionTimeline.ts DecisionKind union (additive)",
+    "addedToWeb": "web/src/lib/decisionTimeline.ts DecisionKind union (additive)",
+    "note": "clarification_state_error is defined in the type union per the plan's failure-mode requirement (corrupted checkpoint -> treat as no checkpoint, log this event) but is not yet emitted by any call site in this pass, since loadCheckpoint's try/catch on both platforms currently swallows and returns null without a decisionTimeline call. This is a real, honestly-documented gap, not a fabricated pass \u2014 see knownLimitations below."
+  },
+
+  "productionCallSites": {
+    "expo": {
+      "file": "expo/lib/buildEngine.ts",
+      "function": "runBuildChat()",
+      "checkpointResumeLocation": "immediately after the memory-recall step, BEFORE Mission Controller / Phase 1 understanding runs at all \u2014 per the plan's explicit ordering requirement.",
+      "checkpointCreationLocations": [
+        "Phase 1's requiresClarification short-circuit (previously just returned the question; now also calls saveCheckpoint before returning)",
+        "Phase 3's sufficiency action.type === 'clarify' short-circuit (previously just returned sufficiency.action.question; now also calls saveCheckpoint with sufficiency.missing before returning)"
+      ]
+    },
+    "web": {
+      "file": "web/src/services/aiEngine.ts",
+      "function": "streamChat()",
+      "checkpointResumeLocation": "immediately before Phase 1's runUnderstanding() call, at the very top of the reasoning pipeline \u2014 mirrors Expo.",
+      "checkpointCreationLocations": [
+        "Phase 1's requiresClarification short-circuit",
+        "Phase 3's sufficiency action.type === 'clarify' short-circuit"
+      ]
+    }
+  },
+
+  "overrideChoiceHandling": {
+    "answer": "clearCheckpoint(), then userText is replaced with buildResumedRequestText(checkpoint, answerText) \u2014 combines the ORIGINAL request + the question that was asked + the user's answer \u2014 and the full pipeline runs again normally from that point, exactly once, never re-entering the checkpoint check a second time in the same turn.",
+    "continue_with_assumptions": "clearCheckpoint(), userText replaced with the original request plus an explicit instruction naming the recorded assumptions to proceed with.",
+    "minimal_safe_scope": "clearCheckpoint(), userText replaced with the original request plus an explicit instruction to do the minimum necessary and add no unrequested work.",
+    "show_assumptions_first": "checkpoint is NOT cleared \u2014 instead re-saved with status='awaiting_assumption_confirmation' and the assumptions list is shown to the user, who must send one more message (typically 'continue anyway') before the checkpoint actually resolves. This is the one OverrideChoice that does not immediately resume.",
+    "cancel": "clearCheckpoint(), returns a plain-language cancellation confirmation; the original request is genuinely dropped, not silently retried later."
+  },
+
+  "onlyOneOpenCheckpointInvariant": "saveCheckpoint(projectId, checkpoint) always overwrites whatever key currently exists at aun.clarification.v1.<projectId> \u2014 there is no append/list operation in clarificationStore.ts on either platform, so a second clarification-worthy request created while one is already open structurally replaces it rather than stacking, satisfying the plan's stated invariant by construction (not by a separate dedup check).",
+
+  "testCommandsAndExitCodes": {
+    "seeFile": "docs/aun-reasoning/test-commands.md, section 'Phase 5 (Persistent Clarification and User Override) \u2014 closure pass, 2026-07-29'",
+    "topLineResults": {
+      "clarification_contract_expo": "10 pass / 0 fail / 27 expect() calls, exit 0",
+      "clarification_contract_web": "10 pass / 0 fail / 27 expect() calls, exit 0",
+      "phase2Production_and_phase4CriticRegression_web": "7 passed (7), exit 0 \u2014 no regression introduced by Phase 5 wiring",
+      "expo_full_suite": "145 pass / 0 fail / 738 expect() calls across 20 files, exit 0",
+      "web_reasoningCore_bun_test_subset": "133 pass / 0 fail / 700 expect() calls across 18 files, exit 0",
+      "web_vitest_full_suite_excluding_bun_test_only_files": "372 tests passed across 23 files, exit 0",
+      "runChecks_expo": "static success, 0 errors",
+      "runChecks_web": "static+build success, live preview issued",
+      "evidenceStore_persistence_expo": "9 pass / 0 fail",
+      "evidenceStore_persistence_web": "8 pass / 0 fail"
+    }
+  },
+
+  "totalPassFailCounts": {
+    "expo": { "pass": 145, "fail": 0, "expectCalls": 738, "files": 20 },
+    "web_vitest": { "pass": 372, "fail": 0, "files": 23 },
+    "web_bun_test_reasoningCore": { "pass": 133, "fail": 0, "expectCalls": 700, "files": 18 }
+  },
+
+  "knownLimitations": [
+    "clarification_state_error is defined in both DecisionKind unions but not yet emitted anywhere \u2014 loadCheckpoint()'s catch blocks currently just log to console and return null. This is a real gap versus the plan's stated failure mode ('log a clarification_state_error event'), not a fabricated pass.",
+    "The 'answer' override path's merge is the deterministic baseline merge (mergeAnswerIntoUnderstanding exists and is contract-tested) but the current production wiring resumes by re-running the FULL Phase 1 understanding step on the combined original+answer text rather than calling mergeAnswerIntoUnderstanding() directly \u2014 this is a valid, arguably more thorough implementation choice (the plan explicitly allows 'at most 1 extra model call to re-run Phase 1... when the answer isn't a simple override keyword'), but means mergeAnswerIntoUnderstanding() itself is currently exercised only by its own contract test, not by the production call path. Documented here rather than silently left ambiguous.",
+    "No end-to-end production-path test yet exercises a real simulated app restart (fresh module state) with an open checkpoint on either platform \u2014 the persistence mechanism (AsyncStorage/localStorage) is the same proven pattern decisionTimeline.ts already uses in production, and the clarification.contract.test.ts suite tests the pure state-machine logic thoroughly, but a dedicated 'checkpoint survives simulated cold start' test (as explicitly required by the plan's Phase 5 Definition of Done) has not yet been written. This is the clearest concrete gap to close before Phase 5 could be called 100% complete against its own Definition of Done, and should be prioritized in a follow-up pass.",
+    "The 5th override choice interaction (show_assumptions_first -> then a follow-up 'continue anyway') is covered by contract tests for classifyOverride() and describeOverride() individually, but not yet by a single scripted 2-turn production-path test proving the full show-then-continue sequence end-to-end."
+  ],
+
+  "closureDeclaration": "Phase 5 is substantially implemented and wired into both production entry points (checkpoint check strictly before Phase 1 on both platforms, checkpoint creation at both existing clarify short-circuits, all 5 OverrideChoice types handled distinctly, single-open-checkpoint invariant held by construction, zero regressions across both full suites and runChecks). It is NOT being declared 100% closed against its own plan-stated Definition of Done: the simulated-cold-start persistence test and the clarification_state_error emission are explicitly still open, and are listed above rather than glossed over."
+}

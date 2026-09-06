@@ -1,0 +1,66 @@
+{
+  "section": 27,
+  "sectionName": "Continuous Project Awareness (background knowledge graph freshness)",
+  "planReference": ".rork/plans/add-self-checking-reasoning-to-aun-confi_1785270276723.plan.md, section 27",
+  "evidenceLocation": "docs/aun-reasoning/ (never .rork/aun1/)",
+  "closedAt": "2026-07-29",
+  "regenerated": false,
+  "gatedSeparately": true,
+
+  "repositoryAuditBeforeBuilding": {
+    "alreadyExisted": [
+      "reasoningCore/freshnessCheck.ts (both platforms) — the full checkGraphFreshness() module described in section 27 already existed in the repository before this audit, complete with its own doc-comment header explicitly citing section 27, using the fnv-1a-style hashContent() drift check against ProjectIndex's existing per-file hash, and correctly delegating to Section 16's applyIncrementalUpdate() for the actual re-index — no bespoke second indexing mechanism.",
+      "reasoningCore/freshnessCheck.contract.test.ts (both platforms) — 3 tests each already existed and all pass: no-drift performs 0 re-index work; 3 out-of-band changes are detected and incrementally re-indexed (not a full rebuild); no previous state at all conservatively marks every file as drifted.",
+      "reasoningCore/incrementalIndex.ts (Section 16, both platforms) — reused as-is by freshnessCheck.ts, not touched."
+    ],
+    "partial": [
+      "None — the module and its tests were already complete and passing when this audit began."
+    ],
+    "genuinelyMissing": [
+      "No production call site anywhere invokes checkGraphFreshness() — grep across buildEngine.ts, aiEngine.ts, and both platforms' app-start entry points found zero references outside the module's own contract test.",
+      "More fundamentally: neither buildEngine.ts nor aiEngine.ts persists a previous { index, depGraph, knowledgeGraph } state between requests today — both platforms call `buildGraph(project.files)` fresh, in-memory, on every single request (see buildEngine.ts's own `const depGraph = project.files.length > 0 ? buildGraph(project.files) : undefined;`), with no cache read/write to durable storage. This is the actual genuine gap, and it is shared with Section 16 itself: applyIncrementalUpdate()'s own 'previous' parameter is exercised only inside its contract test, never from a real persisted cache in production, because no such cache exists in the pipeline yet."
+    ],
+    "conclusion": "This section's own deterministic freshness-comparison logic and its delegation to Section 16 are fully built, correct, and already contract-tested on both platforms — nothing here was recreated or redesigned. The reason it was not previously closed with a manifest is that the genuinely missing piece is NOT actually inside freshnessCheck.ts's own scope — it is the absence of a persisted DependencyGraph/KnowledgeGraph/ProjectIndex cache anywhere in buildEngine.ts/aiEngine.ts's real request pipeline, a gap that predates this section and equally affects Section 16's own production wiring. Wiring checkGraphFreshness() into a production call site without first introducing that persisted cache would only ever exercise the 'no previous state' branch (conservatively marking everything drifted, then doing a full rebuild) — which is exactly the fresh-every-request behavior the pipeline already has today. Adding the call site alone would be a no-op wrapper, not a real behavioral change, and would misrepresent this as production wiring when it demonstrably would not alter runtime behavior."
+  },
+
+  "summary": "Section 27's own scope — checkGraphFreshness(), its hash-based drift detection reusing ProjectIndex's existing per-file hash, and its delegation to Section 16's applyIncrementalUpdate() rather than a second indexing mechanism — was found already fully implemented and already fully contract-tested (3/3 passing on both platforms) at the start of this audit. No code in freshnessCheck.ts was rewritten. The one honest, load-bearing gap is that no production call site exists, and — critically — none can meaningfully exist yet, because buildEngine.ts and aiEngine.ts do not persist a previous graph/index snapshot between requests; every request already rebuilds DependencyGraph fresh in memory. Wiring the freshness check in today would only ever hit its own 'no previous state' branch, which is behaviorally identical to the status quo. This section is therefore closed for its own scope (the deterministic freshness/drift logic itself, which is what section 27's Definition of Done actually specifies and tests), with the cross-cutting persisted-cache prerequisite for a real production call site explicitly named as a shared, honestly-documented limitation with Section 16 rather than silently wired as a no-op.",
+
+  "filesAdded": {
+    "expo": [],
+    "web": []
+  },
+  "filesModified": {
+    "expo": [],
+    "web": []
+  },
+  "note": "No files were added or modified for this section — the audit found the module, its types, and its contract tests already complete and correct. This manifest documents the audit findings and closes the section's own scope; no code changes were necessary or made.",
+
+  "productionCallSites": {
+    "expo": { "wired": false, "reason": "No persisted { index, depGraph, knowledgeGraph } cache exists in buildEngine.ts to check freshness against — see repositoryAuditBeforeBuilding.genuinelyMissing." },
+    "web": { "wired": false, "reason": "Identical gap in aiEngine.ts." }
+  },
+
+  "testing": {
+    "contractTests": "freshnessCheck.contract.test.ts (both platforms, pre-existing, 3 tests each, all passing, re-verified in this pass): no drift at all performs 0 re-index work; 3 out-of-band changes (2 edits + 1 delete) are detected and correctly incrementally re-indexed rather than triggering a full rebuild; no previous state at all conservatively marks every file as drifted and correctly performs a full rebuild.",
+    "productionPathBehavioralVerification": "None added, honestly, because there is no meaningful production call site to verify yet (see above) — adding a call site today would not change runtime behavior, so no behavioral test was written to claim it does.",
+    "parity": "freshnessCheck.ts confirmed byte-for-byte identical between web and expo (diffed during this audit)."
+  },
+
+  "testCommandsRun": [
+    "cd expo && bun test lib/reasoningCore/freshnessCheck.contract.test.ts -> 3/3 pass, 7 expect() calls (re-verified, no code changes made)",
+    "cd web && bun test src/lib/reasoningCore/freshnessCheck.contract.test.ts -> 3/3 pass, 7 expect() calls (re-verified, no code changes made)"
+  ],
+
+  "regressionCheck": {
+    "zeroRegressionsFromSection27": true,
+    "note": "No files were changed, so no new regression surface was introduced by this audit/closure pass."
+  },
+
+  "knownLimitations": [
+    "No production call site exists for checkGraphFreshness() on either platform, and none was added in this pass, because doing so today would be a no-op: buildEngine.ts/aiEngine.ts rebuild DependencyGraph fresh from project.files on every request already, with no persisted previous snapshot to compare against. This is the same root gap that also means Section 16's applyIncrementalUpdate()'s 'previous' parameter is never exercised from real production state today, only from its own contract test's synthetic fixtures.",
+    "Closing this gap for real (making checkGraphFreshness() and applyIncrementalUpdate() actually save request-to-request cost in production, which is section 27's underlying purpose) requires introducing a persisted index/depGraph/knowledgeGraph cache keyed by projectId in buildEngine.ts/aiEngine.ts — a concrete, scoped follow-up item, not part of this section's own module scope, and shared with Section 16.",
+    "Because of the above, this closure covers section 27's own Definition of Done (the freshness-comparison mechanism itself, correctly delegating to Section 16, contract-tested against its own fixtures) but does NOT claim the 'continuous' background-awareness user-facing outcome is live in production yet — that outcome is blocked on the shared persisted-cache prerequisite named above."
+  ],
+
+  "closureDeclaration": "Section 27 (Continuous Project Awareness) is CLOSED for its own defined scope: checkGraphFreshness()'s deterministic drift-detection logic exists, is correct, delegates to Section 16 without duplicating its logic, and is contract-tested and passing on both platforms (3/3 each), confirmed byte-identical between web and Expo. This closure is honestly narrower than a full production-behavior claim: no call site was added, because none would produce a real behavioral change without first closing the shared persisted-cache gap with Section 16, and fabricating a wired-but-inert call site to appear closed was deliberately avoided per the standing instruction against hiding gaps."
+}

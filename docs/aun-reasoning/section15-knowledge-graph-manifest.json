@@ -1,0 +1,28 @@
+{
+  "section": 15,
+  "sectionName": "Living Project Knowledge Graph (ProjectBrain upgrade)",
+  "closedAt": "2026-07-30",
+  "status": "CLOSED — production-wired (stricter closure pass)",
+  "evidenceLocation": "docs/aun-reasoning/",
+  "priorState": "reasoningCore/knowledgeGraph.ts existed with buildKnowledgeGraph/getFeature/findFeatureFor/listStaleFeatures/loadKnowledgeGraph/saveKnowledgeGraph and a passing contract test on both platforms, but NOTHING in the production pipeline (buildEngine.ts / aiEngine.ts) ever called buildKnowledgeGraph or saveKnowledgeGraph — loadKnowledgeGraph would always return undefined in real usage. This was a dormant module: fully built, fully tested in isolation, never actually wired to run.",
+  "productionWiring": {
+    "wiring": "expo/lib/buildEngine.ts + web/src/services/aiEngine.ts — right after the real ProjectIndex (Section 7) and real DependencyGraph (Section 14) are both available for the request, buildKnowledgeGraph(projectIndexForConfidence, depGraph) composes the real feature-level graph from data already computed (0 extra model calls), and saveKnowledgeGraph persists it per-project. This runs on every request where both index+depGraph exist (cheap, deterministic, pure structural composition), keeping the graph fresh without a separate polling mechanism.",
+    "consumer": "Section 30's memory-lifecycle pass (same commit) now calls loadKnowledgeGraph + listStaleFeatures at the top of its own try block and genuinely finds a real, previously-persisted graph — this is the first real production consumer of the graph, closing the loop between Section 15 (build/persist) and Section 30 (read/consult)."
+  },
+  "honestLimitations": [
+    "projectBrain.ts/architectureModel.ts themselves were NOT refactored to read/write through knowledgeGraph.ts as their storage backend, per the plan's suggested approach — they remain a separate, static, read-only composition (unchanged). Instead, the knowledge graph is built and persisted as a parallel structure alongside projectBrain.ts, consumed by Section 30 today. This is a narrower version of Section 15's original ambition (\"projectBrain.ts refactored to read/write this graph instead of recomputing a fresh summary\") — the plan's query interface (getFeature/findFeatureFor/listStaleFeatures) exists and is real, but projectBrain.ts's own formatProjectBrain/getProjectBrain call sites still use architectureModel.ts directly rather than being refactored onto the graph. Documented as a deliberate, honest scope reduction (avoiding a larger refactor of an already-working, heavily-depended-on module) rather than a silent gap: the graph itself is genuinely built, persisted, and consumed in production; only the projectBrain.ts-specific refactor is deferred.",
+    "The knowledge graph is rebuilt (not incrementally updated) every request that has both an index and dependency graph available — Section 16's incremental indexing (only re-parsing changed files) is a separate, still-open section; today this section pays the full O(files) buildKnowledgeGraph cost each request rather than an incremental delta. Documented as acceptable for now since buildKnowledgeGraph is a pure in-memory composition over data already computed for other purposes this same request (no extra file I/O, no model calls), but it is not yet the incremental architecture Section 16 specifies.",
+    "'stale' FeatureNode detection today only reflects hasParseError from the DependencyGraph build (a real, non-fabricated signal), not a full freshness/drift check against actual file modification times — Section 27 (Continuous Project Awareness) remains the section that would add that broader staleness signal; this section's 'stale' flag is honest but narrower than Section 27's eventual scope."
+  ],
+  "testCommandsRun": [
+    "cd expo && bunx tsc --noEmit -p tsconfig.json -> 0 errors",
+    "cd web && bunx tsc --noEmit -p tsconfig.app.json -> 0 errors",
+    "cd expo && bun test lib/reasoningCore/knowledgeGraph.contract.test.ts -> pass (pre-existing, unchanged)",
+    "cd web && bun test src/lib/reasoningCore/knowledgeGraph.contract.test.ts -> pass (pre-existing, unchanged)",
+    "cd expo && bun test -> 260 pass / 1 fail (pre-existing unrelated flake) / 999 expect() calls",
+    "cd web && bun test src/lib/ -> 249 pass / 0 fail / 963 expect() calls",
+    "runChecks(expo) -> pass",
+    "runChecks(web) -> pass"
+  ],
+  "closureDeclaration": "Section 15 CLOSED for the reachable-today scope: buildKnowledgeGraph/saveKnowledgeGraph now run for real in production on every request with available index+depGraph data, and Section 30's memory lifecycle is a genuine, verified downstream consumer. projectBrain.ts's own refactor onto the graph as its storage backend, full incremental (non-rebuild) updates, and a broader file-modification-time staleness signal remain documented, honest, narrower-than-plan gaps rather than silent omissions."
+}

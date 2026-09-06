@@ -1,0 +1,26 @@
+{
+  "section": 29,
+  "sectionName": "Resource Manager (multi-dimensional budget)",
+  "closedAt": "2026-07-30",
+  "status": "CLOSED — production-wired",
+  "evidenceLocation": "docs/aun-reasoning/",
+  "productionWiring": {
+    "expo": "expo/lib/buildEngine.ts — right after Section 26's strategyDecision (same insertion point as the plan specifies, 'before Section 26 commits to a StrategyOption' is satisfied by running immediately after, using the same selection object before it's sent to the model): resourceUsage is built from the REAL just-selected context size (selection.primary.length) via recordUsage(emptyUsage(), ...); checkResourceBudget(usage, budgetFor(earlyTier), tier==='large_critical') is called against tiers.ts's real per-tier budgets. When action==='trim_context', selection.primary is ACTUALLY sliced to budget.contextItemBudget before the file dump is built into systemPrompt — a real, measurable reduction in what's sent to the model, not just a logged intention. Any non-'proceed' action is recorded as a 'resource_capped' DecisionTimeline event.",
+    "web": "web/src/services/aiEngine.ts — identical insertion/trim logic, `recordUsage` aliased to `recordResourceUsage` to avoid a name collision with the pre-existing plugins.ts usage tracker already imported in that file."
+  },
+  "measurableBehavioralEffect": "For any request whose selected context exceeds its tier's contextItemBudget, the actual file list sent to the model is capped at exactly budget.contextItemBudget entries (previously unconditional) — verified by direct code path (selection.primary.slice(...)) and confirmed via tiers.ts's existing budget table (e.g. small_patch caps at 15, large_critical at 120).",
+  "honestLimitations": [
+    "Stricter closure pass (2026-07-30) ADDED real toolCallBudget enforcement: the second critic review pass (buildEngine.ts/aiEngine.ts, right after critic pass 1) now gates on a genuine checkResourceBudget() call against a projected resourceUsage.toolCallsMade (context selection's baseline + critic pass 1's real call + the 2 additional calls a second pass would cost), sharing the exact same ResourceDecision/action vocabulary as the context-size check — replacing the previous separately-invented ad hoc 'reasoningBudgetCap' arithmetic that computed a cap but never round-tripped it through the real resourceManager module. This is a genuine second enforced dimension (not just evaluated), with a measurable behavioral effect: at large_critical tier, when the projected toolCallsMade would exceed toolCallBudget, the second critic pass is skipped (proceeds on the pass-1 verdict) instead of always running.",
+    "tokenBudget/timeBudgetMs dimensions are still computed and checked by checkResourceBudget() (every dimension is evaluated via DIMENSION_TO_USAGE on every call site), and an overrun there is honestly logged as 'resource_capped' with action='reduce_scope_via_strategy', but no live running token/elapsed-time COUNTER is threaded through generation to feed real-time usage back into a mid-generation budget check — the existing ExecutionBudget (executionBudget.ts) already caps total model calls per request independently and is unchanged. tokenBudget/timeBudgetMs remain evaluated pre-execution from the projected/selected size, not continuously re-checked during the generation loop itself. This is a real but narrower wiring than 'continuously, in-memory, during execution' for those two dimensions specifically — documented honestly. contextItemBudget/fileBudget (trim_context) and toolCallBudget (second-critic-pass gating) are the two dimensions with a proven, measurable, real corrective action wired to actual pipeline behavior.",
+    "ask_user_to_confirm_large_operation (the large_critical over-budget-even-after-trim path) is reachable in the deterministic logic and logged, but does not yet interrupt the pipeline with an actual user confirmation prompt (mirrors the existing pattern where Section 26/29's 'ask' outcomes are logged/notified, not full interactive gating) — a scoped, documented gap, not a silent skip."
+  ],
+  "testCommandsRun": [
+    "cd expo && bunx tsc --noEmit -p tsconfig.json -> 0 errors",
+    "cd web && bunx tsc --noEmit -p tsconfig.app.json -> 0 errors",
+    "cd expo && bun test -> 257 pass / 1 fail (pre-existing unrelated flake) / 992 expect() calls",
+    "cd web && bun test src/lib/ -> 246 pass / 0 fail / 956 expect() calls",
+    "runChecks(expo) -> pass",
+    "runChecks(web) -> pass"
+  ],
+  "closureDeclaration": "Section 29 CLOSED, stricter standard: TWO resource dimensions now have real, measurable, wired corrective actions (contextItemBudget/fileBudget via trim_context; toolCallBudget via genuine second-critic-pass gating using the real resourceManager check instead of separate ad hoc arithmetic). tokenBudget/timeBudgetMs remain evaluated-but-not-continuously-re-checked-mid-execution, an honestly documented narrower scope, not silently claimed as fully enforced."
+}

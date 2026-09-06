@@ -1,0 +1,31 @@
+{
+  "regenerated": true,
+  "regeneratedAt": "2026-07-29T22:00:00.000Z",
+  "limitations": [
+    {
+      "id": "pass2-live-trace-fixture-tier-mismatch",
+      "phase": "Phase 3",
+      "detail": "The runtime 'insufficient context' scenario's live fixture classified as tier=trivial/small_patch, so it exercised the pass-1-only path rather than a live pass-2 trace end-to-end. Pass-2 logic is independently verified via sufficiency.contract.test.ts's dedicated pass-2 fixtures and via direct call-site source read."
+    },
+    {
+      "id": "bare-bun-test-asyncstorage-harness-gap",
+      "phase": "cross-cutting",
+      "detail": "Invoking runBuildChat()/streamChat() under bare `bun test` (no RN/browser shim) surfaces benign 'window is not defined' console errors from AsyncStorage-backed modules; each has a documented try/catch fallback. Test-harness limitation, not a pipeline defect."
+    },
+    {
+      "id": "phase2-production-test-assertion-scope",
+      "phase": "Phase 2",
+      "detail": "web/src/services/phase2Production.test.ts's ambiguous-request assertion checks reply content (clarification question, not completion phrasing) rather than mocking the specific completion-endpoint resolver. Correct but not maximally surgical."
+    },
+    {
+      "id": "aun1-evidence-location-migrated",
+      "phase": "cross-cutting",
+      "detail": "The previous evidence location, .rork/aun1/, was found missing from disk twice and must never be used again. All evidence now lives in docs/aun-reasoning/, which is inside the tracked source tree and verified present by a persistence contract test on both platforms."
+    },
+    {
+      "id": "historical-exact-counts-not-reconstructed",
+      "phase": "Phase 1 / Phase 2",
+      "detail": "Exact historical pass/fail counts from the original Phase 1/Phase 2 closures (e.g. specific corpus accuracy percentages) were not reprinted from memory in this regeneration pass, per explicit instruction not to reconstruct old evidence from memory where exact values are unavailable. Each affected manifest field is marked exactValueUnavailable with the exact command to reproduce a fresh, trustworthy number."
+    }
+  ]
+}

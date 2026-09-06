@@ -1,0 +1,20 @@
+{
+  "$schema": "https://rork.com/schema/rork.json",
+  "apps": [
+    {
+      "name": "AI App Builder",
+      "path": "expo",
+      "framework": "react-native"
+    },
+    {
+      "name": "AUN Deep Mind",
+      "path": "web",
+      "framework": "web"
+    },
+    {
+      "name": "Functions",
+      "path": "functions",
+      "framework": "cloudflare"
+    }
+  ]
+}

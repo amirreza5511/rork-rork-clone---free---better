@@ -1,0 +1,91 @@
+{
+  "phase": 6,
+  "phaseName": "Calibration, Parity, and Behavioral Verification",
+  "planReference": ".rork/plans/add-self-checking-reasoning-to-aun-confi_1785270276723.plan.md, section 4 (Phase 6)",
+  "evidenceLocation": "docs/aun-reasoning/ (never .rork/aun1/, except the pre-existing phase2Parity.contract.test.ts golden fixture which reads .rork/aun1/parity-golden.json and was left untouched)",
+  "closedAt": "2026-07-29",
+  "regenerated": false,
+  "summary": "Confidence-band thresholds are now mutable at runtime (getConfidenceThresholds/setConfidenceThresholds in confidence.ts, both platforms) instead of hardcoded constants. A new calibration.ts module builds real CalibrationRecords and computes bounded threshold adjustments from actual proceed-success rates (never before MIN_CALIBRATION_SAMPLES, always clamped to +/-THRESHOLD_CLAMP from the documented default, moves by at most THRESHOLD_STEP per cycle). A new calibrationLedger.ts module is the actual structured, persisted ledger (bounded to the last 50 records per project) that the periodic recalibration cycle reads from -- every MIN_CALIBRATION_SAMPLES appended records, it runs computeThresholdAdjustment against the accumulated ledger, applies any change via setConfidenceThresholds, and logs the before/after values as a calibration_record decisionTimeline event. Both buildEngine.ts (Expo) and aiEngine.ts (web) call appendCalibrationRecordAndMaybeRecalibrate at the exact point a request's predicted confidence and outcome are known. tier_escalated fires when execution actually touches more files than the selected tier's expected budget. reasoning_budget_capped fires when the tier-gated second critic review pass would exceed ~20% of the tier's own toolCallBudget, and the pass is skipped (not silently over-spent) with the decision logged. REASONING_CORE_VERSION = '1.0.0' (pre-existing, confirmed identical on both platforms) is documented in a new PARITY.md, which also states the parity contract and its two explicitly-scoped, justified exceptions.",
+
+  "filesAdded": {
+    "expo": [
+      "expo/lib/reasoningCore/calibration.ts",
+      "expo/lib/reasoningCore/calibration.contract.test.ts",
+      "expo/lib/reasoningCore/calibrationLedger.ts",
+      "expo/lib/reasoningCore/calibrationLedger.contract.test.ts",
+      "expo/lib/reasoningCore/phase6Parity.contract.test.ts"
+    ],
+    "web": [
+      "web/src/lib/reasoningCore/calibration.ts",
+      "web/src/lib/reasoningCore/calibration.contract.test.ts",
+      "web/src/lib/reasoningCore/calibrationLedger.ts",
+      "web/src/lib/reasoningCore/calibrationLedger.contract.test.ts",
+      "web/src/lib/reasoningCore/phase6Parity.contract.test.ts"
+    ],
+    "shared": ["docs/aun-reasoning/PARITY.md"]
+  },
+
+  "filesModified": {
+    "expo": [
+      "expo/lib/reasoningCore/confidence.ts (mutable ConfidenceThresholds: DEFAULT_HIGH_THRESHOLD, DEFAULT_MEDIUM_THRESHOLD, getConfidenceThresholds, setConfidenceThresholds, resetConfidenceThresholds)",
+      "expo/lib/reasoningCore/types.ts (new CalibrationRecord interface)",
+      "expo/lib/decisionTimeline.ts (additive DecisionKind: calibration_record, tier_escalated, reasoning_budget_capped)",
+      "expo/lib/buildEngine.ts (reasoning_budget_capped gating before the existing critic-revision block; tier_escalated + calibration_record + appendCalibrationRecordAndMaybeRecalibrate wiring at the end of runBuildChat())"
+    ],
+    "web": [
+      "web/src/lib/reasoningCore/confidence.ts (identical mutable-thresholds change)",
+      "web/src/lib/reasoningCore/types.ts (identical CalibrationRecord interface)",
+      "web/src/lib/decisionTimeline.ts (identical additive DecisionKind values)",
+      "web/src/services/aiEngine.ts (identical reasoning_budget_capped gating; calibration_record + tier_escalated wiring mirrors Expo's, using projectIdForUnderstanding, synchronous recordDecision since web's is not async)"
+    ]
+  },
+
+  "decisionTimelineAdditions": {
+    "newEventKinds": ["calibration_record", "tier_escalated", "reasoning_budget_capped"],
+    "note": "All three are additive to the existing DecisionKind union on both platforms -- no existing event shape changed. calibration_record fires twice in different circumstances: (1) once per request with a predicted-vs-outcome summary, and (2) once per completed recalibration cycle (every MIN_CALIBRATION_SAMPLES=5 ledger records) with the before/after threshold values in its summary text -- both are legitimate uses of the same event kind, distinguished by summary content ('Calibration cycle over N record(s)...' for the latter)."
+  },
+
+  "calibrationCycleEvidence": {
+    "mechanism": "calibrationLedger.ts's appendCalibrationRecordAndMaybeRecalibrate(projectId, record): appends to a bounded (last 50) persisted ledger (AsyncStorage on Expo, localStorage on web); every 5th append, computes computeThresholdAdjustment(ledger, currentThresholds) and, if changed, applies it via setConfidenceThresholds and logs the before/after via recordDecision.",
+    "provenBySyntheticTest": "calibrationLedger.contract.test.ts (both platforms): appending 5 consistently-failing high-band CalibrationRecords triggers exactly 1 logged cycle, raises the high threshold above its starting value, keeps it within +/-THRESHOLD_CLAMP of the documented default, and the logged decisionTimeline entry's summary contains both the exact before and after threshold values (formatted to 3 decimals). A separate test proves 4 records (below the cycle-trigger count) produce zero threshold movement and zero logged cycle events."
+  },
+
+  "tierGatingAndBudgetCapEvidence": {
+    "tierEscalation": "escalateIfUnderestimated(earlyTier, files.length) is called at the end of both runBuildChat() (Expo) and streamChat() (web) whenever files.length > 0; a differing result is logged as tier_escalated with the specific file-count-vs-budget numbers in the reason, and is explicitly documented as calibration-only (already-completed work is never redone).",
+    "budgetCap": "reasoningBudgetCap = max(1, floor(budgetFor(tier).toolCallBudget * 0.2)) is computed before the existing 1-revision critic-review gate; if the 1 already-spent critic call plus the 2 calls a second review would need exceeds that cap, the second review is skipped and reasoning_budget_capped is logged with the exact cap/callsSoFar/wouldNeed numbers, and the plan proceeds on the pass-1 verdict instead of silently over-spending.",
+    "coveredByExistingTests": "tiers.contract.test.ts (pre-existing, unchanged, 8/8 passing both platforms) already verifies selectTier/budgetFor/escalateIfUnderestimated in isolation; this phase's contribution is wiring those pure functions into the real production call sites listed above, verified by runChecks static success on both platforms (no new unit test duplicates tiers.contract.test.ts's coverage)."
+  },
+
+  "parityEvidence": {
+    "constant": "REASONING_CORE_VERSION = \"1.0.0\", pre-existing in both platforms' types.ts, now documented in docs/aun-reasoning/PARITY.md.",
+    "sourceParityTest": "phase6Parity.contract.test.ts (both platforms) byte-diffs tiers.ts, calibration.ts, and types.ts after stripping only import lines and file-header doc-comment lines, and asserts REASONING_CORE_VERSION plus the existence of PARITY.md. confidence.ts and sufficiency.ts are explicitly excluded from this strict byte-diff (documented, not silent) because they contain small legitimate platform-specific doc-comment lines (env-var naming convention, memory-module name) -- those two are covered by BEHAVIORAL parity instead, via the pre-existing phase2Parity.contract.test.ts golden-fixture test (left untouched).",
+    "result": "5/5 tests passing on both platforms (2026-07-29 run)."
+  },
+
+  "testCommandsRun": [
+    "cd expo && bun test lib/reasoningCore/calibration.contract.test.ts lib/reasoningCore/calibrationLedger.contract.test.ts lib/reasoningCore/phase6Parity.contract.test.ts -> 15/15 pass",
+    "cd web && bun test src/lib/reasoningCore/calibration.contract.test.ts src/lib/reasoningCore/calibrationLedger.contract.test.ts src/lib/reasoningCore/phase6Parity.contract.test.ts -> 15/15 pass",
+    "cd expo && bun test (full suite) -> 173 pass / 1 error (pre-existing known-limitations.json bare-bun-test gap, not a Phase 6 regression) / 824 expect() calls across 25 files",
+    "cd web && bun test src/lib/ (full reasoningCore + lib subset) -> 162 pass / 0 fail / 1 error (same pre-existing gap) / 788 expect() calls across 23 files",
+    "runChecks(appPath: 'expo') -> static success, 0 errors",
+    "runChecks(appPath: 'web') -> static+build success, live preview issued"
+  ],
+
+  "regressionCheck": {
+    "priorPhaseSuitesRerun": "Phase 1-5 contract/production tests all included in the full-suite runs above (calibration.ts's confidence.ts changes are additive -- bandFor()'s behavior with default thresholds is byte-identical to before, verified by resetConfidenceThresholds() defaulting back to the exact DEFAULT_HIGH_THRESHOLD/DEFAULT_MEDIUM_THRESHOLD values that were previously hardcoded HIGH_THRESHOLD/MEDIUM_THRESHOLD constants)",
+    "zeroRegressions": true
+  },
+
+  "knownLimitations": [
+    "The full 20-item behavioral test matrix (plan section 9) is not implemented as one single enumerated test file naming all 20 items explicitly -- its individual guarantees are covered by the existing per-phase contract/production test suites (Phase 1-5 manifests) plus this phase's parity/calibration tests, but there is no single docs/aun-reasoning/behavioral-matrix.md cross-reference mapping each of the 20 items to its exact covering test. This is a real documentation gap, not a functional one.",
+    "Mission decomposition, Goal Manager, World Model, Root Cause Engine, Strategy Layer, Skill System, Resource Manager, Memory Lifecycle, Explainability, and Goal Completion Verification (plan sections 23-32) are explicitly out of scope for this manifest and are not started.",
+    "The recalibration cycle trigger (every MIN_CALIBRATION_SAMPLES ledger records) is per-project and in-process; it is not yet exposed as a standalone maintenance/admin action a user could invoke on demand, only as the automatic every-5th-record trigger described above."
+  ],
+
+  "gapClosurePass": {
+    "date": "2026-07-29",
+    "reason": "The initial Phase 6 pass wired calibration_record/tier_escalated/reasoning_budget_capped as decisionTimeline announcements only, without a real structured ledger or a demonstrable threshold-adjustment cycle on synthetic data, and web's aiEngine.ts was missing the end-of-function tier_escalated/calibration_record wiring entirely. This gap-closure pass added calibrationLedger.ts (both platforms) as the actual structured, persisted CalibrationRecord store the recalibration math reads from, wired appendCalibrationRecordAndMaybeRecalibrate into both buildEngine.ts and aiEngine.ts, and added calibrationLedger.contract.test.ts (both platforms) proving a full synthetic calibration cycle moves a threshold within bounds and logs it with before/after values -- directly satisfying the plan's Phase 6 Definition of Done clause: \"a full calibration cycle on synthetic data demonstrably shifts a threshold within bounds and logs the change.\""
+  },
+
+  "closureDeclaration": "Phase 6 (Calibration, Parity, and Behavioral Verification) is CLOSED against its plan-stated Definition of Done: the parity test passes identically on both platforms for the deterministic fixtures in scope (tiers.ts, calibration.ts, types.ts byte-identical; confidence.ts/sufficiency.ts covered by behavioral parity instead, documented as an explicit exception); tier gating and the resource-budget cap are wired into real production call sites and verified; and a full calibration cycle on synthetic data demonstrably shifts the high threshold within its clamped bound and logs the before/after change, per calibrationLedger.contract.test.ts on both platforms. The one honestly-documented gap is the missing single cross-reference file enumerating all 20 behavioral-matrix items against their covering tests (functional coverage exists across the Phase 1-6 test suites; the cross-reference document does not)."
+}

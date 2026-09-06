@@ -1,0 +1,19 @@
+{
+  "section": 31,
+  "sectionName": "Explainability (structured comparative reasoning traces)",
+  "closedAt": "2026-07-29",
+  "evidenceLocation": "docs/aun-reasoning/",
+  "workDoneThisPass": [
+    "Created reasoningCore/explainability.ts (both platforms, byte-identical): a pure rendering layer (0 model calls, per the plan's own note) with 5 explain* functions, one per decisionType (explainStrategyChoice, explainCriticVerdict, explainConfidenceAction, explainGoalRouting, explainRootCause), each converting an already-existing structured object (StrategyDecision/CriticVerdict/ConfidenceAssessment/goal-routing match/RootCauseAnalysis) into the shared ExplanationTrace shape, matching the plan's exact worked-example format (alternativesConsidered always references concrete numbers from the source object, never invented text). Degrades honestly (empty alternativesConsidered, 'detailed comparison unavailable') when the source object is missing/null rather than fabricating alternatives.",
+    "explainability.contract.test.ts (both platforms, 8/8 passing): one fixture per decisionType asserting the rendered trace references the real concrete numbers from its source object (file counts, regression risk, blocking-finding detail, worst-dimension reason, similarity score, root_cause chain link), plus 2 honest-degradation cases (no goal match, no root cause found) and a never-empty-supportingEvidence invariant."
+  ],
+  "knownLimitations": [
+    "Not yet wired into a detailed-view UI surface on either platform in this pass \u2014 the plan itself scopes this section as \"purely a rendering layer\", and the render functions are ready to be called from any UI that already surfaces StrategyDecision/CriticVerdict/etc., but no UI call site was added given the volume of remaining sections still queued behind this one in the same session.",
+    "explainGoalRouting/explainRootCause take already-destructured primitive params rather than the raw Goal/RootCauseAnalysis object directly at some call sites, to avoid a circular import with goalManager.ts \u2014 documented, not a behavior gap."
+  ],
+  "testCommandsRun": [
+    "cd expo && bun test lib/reasoningCore/explainability.contract.test.ts -> 8/8 pass, 16 expect() calls",
+    "cd web && bun test src/lib/reasoningCore/explainability.contract.test.ts -> 8/8 pass, 16 expect() calls"
+  ],
+  "closureDeclaration": "Section 31 module + contract tests CLOSED on both platforms, covering all 5 decisionTypes with real evidence-grounded rendering. UI wiring is an honestly-documented follow-up (the module itself has 0 production behavioral effect until a caller renders it, consistent with the plan's own description of this section as pure formatting over existing decisions)."
+}

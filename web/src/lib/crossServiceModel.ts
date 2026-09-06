@@ -1,0 +1,51 @@
+/**
+ * AUN2 Project Brain phase (web mirror) — Section 28: Cross-Service
+ * Understanding. See expo/lib/crossServiceModel.ts for the full header —
+ * logic is byte-identical.
+ */
+import type { ArchitectureModel } from "@/lib/architectureModel";
+import { roleOf } from "@/lib/architectureModel";
+import type { ApiModel } from "@/lib/apiIntelligence";
+import type { ServiceModel } from "@/lib/serviceIntelligence";
+
+export interface CrossServiceEdge {
+  from: string;
+  to: string;
+  kind: "frontend-calls-backend" | "backend-calls-external";
+}
+
+export interface CrossServiceModel {
+  edges: CrossServiceEdge[];
+}
+
+export function buildCrossServiceModel(architecture: ArchitectureModel, api: ApiModel, services: ServiceModel): CrossServiceModel {
+  const edges: CrossServiceEdge[] = [];
+
+  for (const endpoint of api.endpoints) {
+    for (const caller of endpoint.calledFrom) {
+      const callerRole = roleOf(architecture, caller);
+      for (const definer of endpoint.definedIn) {
+        const definerRole = roleOf(architecture, definer);
+        if (callerRole === "frontend" && (definerRole === "backend" || definerRole === "external")) {
+          edges.push({ from: caller, to: definer, kind: "frontend-calls-backend" });
+        }
+      }
+    }
+  }
+
+  for (const service of services.services) {
+    for (const file of service.definedIn) {
+      const role = roleOf(architecture, file);
+      if (role === "backend" || role === "external") {
+        edges.push({ from: file, to: service.name, kind: "backend-calls-external" });
+      }
+    }
+  }
+
+  return { edges: edges.slice(0, 60) };
+}
+
+export function formatCrossServiceModel(model: CrossServiceModel): string {
+  if (model.edges.length === 0) return "";
+  return model.edges.map((e) => `- ${e.from} → ${e.to} (${e.kind === "frontend-calls-backend" ? "UI calls backend" : "backend uses external service"})`).join("\n");
+}

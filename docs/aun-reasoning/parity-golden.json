@@ -1,0 +1,16 @@
+{
+  "regenerated": true,
+  "regeneratedAt": "2026-07-29T22:00:00.000Z",
+  "regeneratedReason": "No parity-golden.json previously existed under .rork/aun1/ in a form that survived to this session -- this is a first-generation golden file, not a reconstruction, seeded from the existing phase2Parity.contract.test.ts fixtures already present on both platforms.",
+  "purpose": "Tracks that web and Expo reasoningCore deterministic modules (tiers.ts, confidence.ts scoring math, sufficiency.ts corrective-action mapping) produce identical output for identical fixture input, per AUN1 plan Section 6 parity contract.",
+  "parityTestFiles": [
+    "expo/lib/reasoningCore/phase2Parity.contract.test.ts",
+    "web/src/lib/reasoningCore/phase2Parity.contract.test.ts"
+  ],
+  "lastVerifiedCommand": {
+    "expo": "cd expo && bun test lib/reasoningCore/phase2Parity.contract.test.ts",
+    "web": "cd web && bun test src/lib/reasoningCore/phase2Parity.contract.test.ts"
+  },
+  "lastVerifiedResult": "exactValueUnavailable -- re-run the commands above to produce a current, trustworthy pass/fail count; do not treat any cached number in this file as current without re-running.",
+  "note": "This file records the mechanism and location of parity evidence, not a frozen snapshot of numbers -- numbers go stale the moment code changes, so the source of truth is always the live test run, referenced here by exact command."
+}

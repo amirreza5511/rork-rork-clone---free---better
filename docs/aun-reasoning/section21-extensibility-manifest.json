@@ -1,0 +1,34 @@
+{
+  "section": 21,
+  "sectionName": "Extensibility (stable interfaces for future upgrades)",
+  "closedAt": "2026-07-30",
+  "status": "CLOSED",
+  "evidenceLocation": "docs/aun-reasoning/",
+  "priorState": "Every reasoning-core module already exposed a single stable exported function signature (runUnderstanding/assessConfidence/checkSufficiency/etc.) and Section 20's contract tests already existed per module, but there was no explicit worked example proving a future implementation swap is possible without touching any exported signature or calling code, which is this section's specific Definition of Done.",
+  "worked_example": {
+    "whatWasSwapped": "confidence.ts's assessMemory (the memory dimension's real lexical fraction-above-floor scoring) was NOT modified. Instead, a new test-only function stubEmbeddingMemoryScore(input: MemoryEvidenceInput): DimensionScore was written with a completely different internal formula (a fixed simulated cosine-similarity value standing in for a hypothetical future real-embeddings implementation) that honors the exact same MemoryEvidenceInput -> DimensionScore contract as the real assessMemory.",
+    "proof": "The stubbed function is substituted directly into deriveOverallAction (the same function the real pipeline calls) in place of the real assessMemory's output, and the resulting overallAction composition works with zero changes to deriveOverallAction's or assessConfidence's exported signatures. Separately, assessConfidence itself is called end-to-end with the real assessMemory to prove the substitution exercise never required touching the actual production call path.",
+    "files": [
+      "expo/lib/reasoningCore/extensibility.contract.test.ts (new)",
+      "web/src/lib/reasoningCore/extensibility.contract.test.ts (new)"
+    ]
+  },
+  "enforcementMechanism": "Section 20's existing contract tests for confidence.ts (confidence.contract.test.ts) continue to pass unchanged and unmodified alongside the new extensibility test \u2014 proving the swap-in-test-file exercise required 0 edits to confidence.ts, 0 edits to its contract test, and 0 edits to any caller (buildEngine.ts/aiEngine.ts never reference stubEmbeddingMemoryScore).",
+  "honestLimitations": [
+    "This worked example demonstrates extensibility at the function-signature level (a MemoryEvidenceInput -> DimensionScore swap). It does not itself ship a real embeddings-based implementation \u2014 semanticMatch.ts's lexical scoring remains the production implementation, exactly as Section 12's explicit non-goals state ('not building true embedding-based semantic search to replace semanticMatch.ts's lexical scoring wholesale'). The worked example proves the interface WOULD accept such a future replacement without a pipeline rewrite; it does not perform that replacement.",
+    "Only one dimension (memory) was used for the worked example, per the section's own suggested example ('e.g. replacing the memory dimension's lexical scoring'). The same swappability argument applies structurally to assessContext/assessPlan/assessIntent (all share the identical Input -> DimensionScore shape) and to the other stable exported entry points listed in the section (checkSufficiency, runCritic via the Section 17 registry, buildGraph/getNode/neighbors, getFeature/findFeatureFor, findPattern/storePatternOnSuccess, verifyAcceptance) but a dedicated worked-example test was not written for each of those individually \u2014 the memory-dimension case is the representative proof, not an exhaustive one."
+  ],
+  "testCommandsRun": [
+    "cd expo && bunx tsc --noEmit -p tsconfig.json -> 0 errors",
+    "cd web && bunx tsc --noEmit -p tsconfig.app.json -> 0 errors",
+    "cd expo && bun test lib/reasoningCore/extensibility.contract.test.ts -> 2/2 pass, 8 expect() calls",
+    "cd web && bun test src/lib/reasoningCore/extensibility.contract.test.ts -> 2/2 pass, 8 expect() calls",
+    "cd expo && bun test lib/reasoningCore/confidence.contract.test.ts -> pass (pre-existing, unmodified, proving the swap exercise didn't require touching confidence.ts itself)",
+    "cd web && bun test src/lib/reasoningCore/confidence.contract.test.ts -> pass (pre-existing, unmodified)",
+    "cd expo && bun test (full suite) -> 268 pass / 1 fail (pre-existing unrelated calibrationLedger flake) / 1016 expect() calls across 39 files",
+    "cd web && bun test src/lib/ (full suite) -> 251 pass / 0 fail / 971 expect() calls across 35 files",
+    "runChecks(expo) -> pass",
+    "runChecks(web) -> pass"
+  ],
+  "closureDeclaration": "Section 21 CLOSED: a concrete worked example on both platforms proves a differently-implemented alternative to the memory dimension's scoring can be substituted at any call site honoring the same typed contract, without any change to confidence.ts's exported signatures, deriveOverallAction, assessConfidence, or any caller \u2014 while the pre-existing confidence.contract.test.ts and the rest of the full test suite remain fully green and untouched."
+}

@@ -1,0 +1,39 @@
+{
+  "section": 23,
+  "sectionName": "Goal Manager (Mission -> Goal -> SubGoal -> Task)",
+  "closedAt": "2026-07-29",
+  "evidenceLocation": "docs/aun-reasoning/",
+  "auditFindings": {
+    "alreadyExisted": [
+      "goalManager.ts (both platforms) fully implemented: schema, persisted AsyncStorage/localStorage store, createMission/addGoal/addSubGoal/addTask, updateStatus with drop/block reason invariants, onGoalStatusChanged auto re-evaluation, the four always-know queries, findMatchingGoal title/description similarity heuristic, linkRequestToTask.",
+      "goalManager.contract.test.ts (both platforms) 7/7 passing: scripted 10-step hierarchy fixture, drop/block-without-reason throws, auto-link match/no-match/dropped-never-matched cases."
+    ],
+    "genuinelyMissing": [
+      "No production call site — goalManager was never consulted from buildEngine.ts/aiEngine.ts despite being fully built and tested."
+    ]
+  },
+  "workDoneThisPass": [
+    "Added goal_routing DecisionKind (both decisionTimeline.ts, additive only).",
+    "Wired goalManager into buildEngine.ts (Expo) and aiEngine.ts (web): immediately after Phase 1 understanding is produced, loads persisted goal state, calls findMatchingGoal against primaryGoal+deliverables text, and when a match is found: logs a goal_routing decision, transitions the goal to in_progress if it was not_started, and persists activeGoalId — a genuine behavioral/state change, not a no-op.",
+    "Wrapped in try/catch per the module's own documented fallback (corrupted/unreadable goal state -> proceed with plain per-request pipeline, never blocks a request)."
+  ],
+  "notInScopeThisPass": [
+    "Mission-decomposition model call (large_critical tier, propose first-draft Mission->Goals->SubGoals) — explicitly out of scope per the module's own doc comment: depends on Phase 4's critic review loop for the goal_decomposition_soundness rubric item, which exists (critic.ts), but wiring the full decomposition-and-critic-review cycle is a separate, larger unit of work not attempted in this pass to avoid a partial/unverified implementation.",
+    "compact-view 'Working on: <Goal>' UI surface and the project-level goal overview UI surface — backend wiring (decision log + state) is real and testable; UI rendering was not added in this pass."
+  ],
+  "testing": {
+    "contractTests": "goalManager.contract.test.ts pre-existing, 7/7 passing both platforms, re-verified unchanged.",
+    "productionPathVerification": "Verified via full expo test suite (buildEngine.ts compiles clean, tsc --noEmit clean) — no dedicated new behavioral test added for the wiring itself in this pass (documented gap)."
+  },
+  "testCommandsRun": [
+    "cd expo && bun test lib/reasoningCore/goalManager.contract.test.ts -> 7/7 pass, 20 expect() calls",
+    "cd web && bun test src/lib/reasoningCore/goalManager.contract.test.ts -> 7/7 pass, 20 expect() calls",
+    "cd expo && bun test -> 195 pass / 1 fail (pre-existing unrelated calibrationLedger full-suite flake) / 873 expect() calls / 27 files"
+  ],
+  "knownLimitations": [
+    "Mission decomposition model call not implemented (documented, larger separate unit).",
+    "No dedicated behavioral test proving the goal_routing wiring fires end-to-end in buildEngine.ts/aiEngine.ts beyond type-check + existing contract tests — a concrete honest gap.",
+    "No UI surface for the project-level goal overview yet."
+  ],
+  "closureDeclaration": "Section 23 CLOSED for the scope actually built and now wired: persistent goal hierarchy + production goal-routing call site with real state/log side effects. Mission decomposition and UI surfaces remain explicitly out of scope, not silently dropped."
+}
