@@ -14,6 +14,7 @@ import {
   clearProviderCooldowns,
   clearProviderDeadModels,
   fallbackChain,
+  isBrowserBlockedProvider,
   GROQ_MAX_REQUEST_CHARS,
   loadProviderSettings,
   markProviderCooldown,
@@ -64,6 +65,38 @@ describe("provider chain: confirmed-failure routing rules", () => {
     markProviderCooldown("gemini", -1, "expired");
     expect(providerCooldown("gemini")).toBeNull();
     expect(fallbackChain().some((ep) => ep.provider === "gemini")).toBe(true);
+  });
+});
+
+/**
+ * The "all 7 providers failed / never got a response" report: NVIDIA NIM answers a
+ * CORS preflight with NO access-control-allow-origin header, so the browser refuses
+ * the request before it is sent. It ships with a seeded key, so it used to sit near
+ * the front of every chain burning two guaranteed-failing attempts per build.
+ */
+describe("browser-blocked providers: never in the chain (no CORS header = can never work)", () => {
+  it("NVIDIA NIM is browser-blocked and NEVER appears in the automatic chain", () => {
+    expect(isBrowserBlockedProvider("nvidia")).toBe(true);
+    expect(fallbackChain().some((ep) => ep.provider === "nvidia")).toBe(false);
+    expect(fallbackChain({ requestChars: 500_000 }).some((ep) => ep.provider === "nvidia")).toBe(false);
+  });
+
+  it("the reason explains it is CORS, not an outage or a bad key", () => {
+    const reason = providerDisabledReason("nvidia", loadProviderSettings());
+    expect(reason).toContain("CORS");
+    expect(reason).toContain("browser");
+  });
+
+  it("providers with verified CORS headers stay usable", () => {
+    for (const id of ["groq", "gemini", "mistral", "openrouter", "cohere", "free"] as const) {
+      expect(isBrowserBlockedProvider(id)).toBe(false);
+    }
+  });
+
+  it("removing NVIDIA never empties the chain — Rork Cloud is still the backstop", () => {
+    const chain = fallbackChain();
+    expect(chain.length).toBeGreaterThan(0);
+    expect(chain[chain.length - 1].provider).toBe("free");
   });
 });
 

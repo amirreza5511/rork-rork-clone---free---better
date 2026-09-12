@@ -431,6 +431,26 @@ export const GROQ_MAX_REQUEST_CHARS = 18_000;
  */
 const CEREBRAS_BROKEN_MODELS: ReadonlySet<string> = new Set(["llama-3.3-70b"]);
 
+/**
+ * Providers whose API sends NO `access-control-allow-origin` header, so a browser
+ * REFUSES the request before it ever leaves the page. This is not an outage and
+ * not a bad key — retrying can never succeed from a web app, it always surfaces as
+ * "Failed to fetch" / "never got a response".
+ *
+ * Verified by preflight probe (2026-09-12): OPTIONS with an Origin header returns
+ * HTTP 200 and zero `access-control-allow-origin` for NVIDIA NIM, while groq,
+ * cerebras, gemini, mistral, openrouter and cohere all return one.
+ *
+ * NVIDIA ships with a seeded key, so without this gate it sat near the front of
+ * every user's failover chain and burned two guaranteed-failing attempts per build.
+ */
+const BROWSER_BLOCKED_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(["nvidia"]);
+
+/** True when the browser can never reach this provider directly (missing CORS). */
+export function isBrowserBlockedProvider(id: ProviderId): boolean {
+  return BROWSER_BLOCKED_PROVIDERS.has(id);
+}
+
 const COOLDOWN_KEY = "aun.providerCooldown.v1";
 
 /** In-memory mirror so cooldowns work even when localStorage is unavailable. */
@@ -540,6 +560,9 @@ export function providerDisabledReason(
   s: ProviderSettings,
   requestChars?: number,
 ): string | null {
+  if (BROWSER_BLOCKED_PROVIDERS.has(id)) {
+    return "unreachable from a browser — this API sends no CORS header, so the request is blocked before it is sent; use it through your personal server relay instead";
+  }
   if (id === "cerebras" && CEREBRAS_BROKEN_MODELS.has(s.vault.cerebrasModel || "llama-3.3-70b")) {
     return "disabled — configured model returns HTTP 404 on this account; set a valid Cerebras model in Settings to re-enable";
   }
