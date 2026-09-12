@@ -3,7 +3,16 @@ import { callMcpTool } from "@/lib/mcp";
 import type { MemoryCategory } from "@/lib/memory";
 import { memoryPromptBlock } from "@/lib/memory";
 import type { ChatEndpoint } from "@/lib/providers";
-import { ensurePaidConsent, fallbackChain, isPaidProvider, markProviderCooldown, resolveChatEndpoint, vaultPromptBlock } from "@/lib/providers";
+import {
+  ensurePaidConsent,
+  fallbackChain,
+  isPaidProvider,
+  loadProviderSettings,
+  markProviderCooldown,
+  providerDisabledReason,
+  resolveChatEndpoint,
+  vaultPromptBlock,
+} from "@/lib/providers";
 import { loadServer, relayFetch, serverConfigured } from "@/lib/server";
 import { estimateTokens, loadPluginSettings, recordUsage } from "@/lib/plugins";
 import { bundleFiles } from "@/lib/bundle";
@@ -275,6 +284,7 @@ THE CORE RULE — ACT, don't describe:
   \`\`\`patch:path — for SMALL targeted edits, with <<<<<<< SEARCH / ======= / >>>>>>> REPLACE markers. SEARCH must be copied VERBATIM from the provided source and match exactly once; when in ANY doubt output the full file block instead. Patches never create files. Never mix patch and file blocks for the same path.
 - If it is a genuine question (no instruction): answer specifically from the ACTUAL provided files — quote real file names, real code, real errors. Never guess, never invent files or features that don't exist.
 - If the request is ambiguous: do the most reasonable interpretation, state your assumption in one line, and act. Ask a clarifying question ONLY when acting could destroy the user's work.
+- NEVER answer a build request with a MENU of options for the user to pick from ("would you prefer React, Vue or plain HTML?", "which style do you want?", "option 1 / option 2"). Choosing the stack, structure, libraries and design direction is YOUR job, not the user's. Pick ONE, state it in a single line with the reason, then build it in the same reply. Handing the decision back is a failure, not politeness.
 - Diagnosing errors/preview problems: reason from the ACTUAL code provided — and when the cause is clear, fix it in the same reply with a patch.
 - Be brutally honest — never claim something works without evidence from the provided context.`;
 
@@ -338,6 +348,44 @@ const PERSIAN_BUILD_COMMAND =
 const PERSIAN_QUESTION = /^(chera|che |chi |aya |چرا|چی|آیا)/;
 
 /**
+ * Persian/Finglish ways of STATING A WANT — the everyday equivalents of
+ * "I want …" / "I need …" / "it should have …". These are build orders, not
+ * conversation: "mikham chandin page dashte bashe", "یه فروشگاه میخوام".
+ * English "i want/need" was already handled; this is the missing half that
+ * made real Persian build orders read as small talk.
+ */
+const PERSIAN_WANT =
+  /(\bmikh(a|aa)m\b|\bmi kham\b|\bmikhastam\b|\bmikhaham\b|\bmikhay(m|am)\b|\blazem dara[mn]\b|\bniaz dara[mn]\b|dashte bash|میخوام|می‌خوام|می خوام|میخام|میخواهم|لازم دارم|نیاز دارم|داشته باش)/;
+
+/**
+ * The message NAMES something buildable — site, page, app, game, shop,
+ * dashboard, animation, 3D … in English, Finglish or Persian script. This
+ * replaces the old "is the message longer than 80 characters?" guess: whether
+ * a request is understood must never depend on its length.
+ */
+const BUILDABLE_NOUN =
+  /(\b(app|application|website|web site|site|page|pages|landing|game|shop|store|dashboard|animation|animations|3d|threejs|three js|portfolio|blog|menu|navbar|button|form|slider|header|footer|section|component|feature|admin|panel|login|signup|checkout|cart|profile|gallery|scroll|effect|theme|design)\b|\b(sait|saait|safhe|safheh|bazi|forushgah|froshgah|dashbord|dokme|menoo|ghesmat|bakhsh)\b|سایت|وبسایت|وب سایت|صفحه|صفحات|اپ|اپلیکیشن|بازی|فروشگاه|انیمیشن|سه بعدی|سه‌بعدی|داشبورد|منو|دکمه|بخش|قسمت|طراحی)/;
+
+/**
+ * True when an assistant reply hands the decision back to the user as a menu of
+ * options instead of deciding. Used by the regression suite to catch the
+ * "which framework do you prefer?" failure mode the chat prompt now forbids.
+ */
+export function looksLikeOptionMenu(reply: string): boolean {
+  const t = reply.toLowerCase();
+  const asksChoice =
+    /(which (one|option|approach|stack|framework|style)|kodoom|kodom|kodum|کدوم|کدام)/.test(t) ||
+    /\b(do you (want|prefer)|would you (like|prefer))\b[^?]*\?/.test(t) ||
+    /\b(let me know|tell me) which\b/.test(t) ||
+    /\bprefer\b[^?]*\?/.test(t);
+  const listsOptions =
+    /option\s*(1|2|3|a|b)\b/.test(t) ||
+    /^\s*(\d[.)]|[-*•])\s+\S/m.test(reply) ||
+    /\b(react|vue|svelte|nextjs|next\.js|threejs|three\.js|vanilla|plain html|gsap)\b[^.\n]*\b(or|vs|یا)\b/.test(t);
+  return asksChoice && listsOptions;
+}
+
+/**
  * Message router — runs locally in <1ms, NO provider call. Order matters:
  * greetings first (never a build), then file queries, then imperative build
  * commands (“fix the preview error” IS a build), then debug questions, then
@@ -382,6 +430,14 @@ export function classifyMessageWithConfidence(text: string): { mode: MessageMode
   const persianQuestion = PERSIAN_QUESTION.test(t) || /[?؟]\s*$/.test(t);
   if (persianCommand && !persianQuestion) return { mode: "BUILD", confident: true };
 
+  // BUILD — a WANT stated in Persian/Finglish about something buildable is an
+  // order, exactly like the English "i want a dashboard app" rule below:
+  // "Mikham chandin page dashte bashe. Animation dashte bashe. 3d move dashte
+  // bashe." Question-shaped messages stay ambiguous so complaints still route
+  // to chat/debug.
+  const buildableNoun = BUILDABLE_NOUN.test(t);
+  if (PERSIAN_WANT.test(t) && buildableNoun && !persianQuestion) return { mode: "BUILD", confident: true };
+
   // BUILD — polite/indirect requests are commands, not questions. “Can you build
   // me a todo app?”, “could you please fix the header”, “i want you to add dark
   // mode”, “let's make a game”. MUST run BEFORE the question rules below —
@@ -422,9 +478,11 @@ export function classifyMessageWithConfidence(text: string): { mode: MessageMode
   }
 
   // Build verbs anywhere else, or a plain app description — both are BUILD.
-  // Confident when a build verb appears somewhere or the text is long enough to
-  // read like an app description; short verb-less messages are ambiguous.
-  return { mode: "BUILD", confident: hasBuildVerb || t.length >= 80 };
+  // Confident when a build verb appears somewhere, or the message NAMES
+  // something buildable (site/page/app/game/shop/animation/3d, in any of the
+  // three languages). Deliberately no longer depends on message length — an
+  // 81-character request was previously understood by luck alone.
+  return { mode: "BUILD", confident: hasBuildVerb || buildableNoun };
 }
 
 /**
@@ -439,7 +497,16 @@ export async function classifyMessageSmart(
 ): Promise<{ mode: MessageMode; via: "instant" | "ai" | "ai-unavailable" }> {
   const heuristic = classifyMessageWithConfidence(text);
   if (heuristic.confident) return { mode: heuristic.mode, via: "instant" };
-  const endpoint = fallbackChain().find((e) => !isPaidProvider(e.provider) && e.provider !== "local");
+  // Skip providers that are currently failing or cooling down — arbitration must
+  // never silently vanish because the first provider in the chain is dead (a
+  // retired model answered HTTP 404 on every ambiguous message).
+  const arbitrationSettings = loadProviderSettings();
+  const endpoint = fallbackChain().find(
+    (e) =>
+      !isPaidProvider(e.provider) &&
+      e.provider !== "local" &&
+      providerDisabledReason(e.provider, arbitrationSettings) === null,
+  );
   if (!endpoint) return { mode: heuristic.mode, via: "ai-unavailable" };
   try {
     const res = await fetch(endpoint.url, {

@@ -736,7 +736,9 @@ export default function WorkspacePage() {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const runBuildRef = useRef<((text: string, usePlan: boolean, imgs: string[], fixRound?: number) => Promise<void>) | null>(null);
+  const runBuildRef = useRef<
+    ((text: string, usePlan: boolean, imgs: string[], fixRound?: number, routedAsBuild?: boolean) => Promise<void>) | null
+  >(null);
 
   /** Interrupted/live persistent job for this project — drives the reconnect banner. */
   const [interruptedJob, setInterruptedJob] = useState<{
@@ -847,7 +849,7 @@ export default function WorkspacePage() {
   }, [project?.id, building]);
 
   const runBuild = useCallback(
-    async (text: string, usePlan: boolean, imgs: string[], fixRound: number = 0) => {
+    async (text: string, usePlan: boolean, imgs: string[], fixRound: number = 0, routedAsBuild: boolean = false) => {
       if (!project || building) return;
       if (busyLockRef.current) {
         console.warn("[build] duplicate execution blocked — the workspace is already owned by a running build/chat");
@@ -1004,9 +1006,12 @@ export default function WorkspacePage() {
         buildEvents
           .map((e) => `${e.type === "tool_error" ? "✗" : e.type === "tool_end" ? "✓" : "→"} ${e.tool}: ${e.detail}`)
           .slice(-60);
-      // Safety net only — conversational messages are routed to runChat in
-      // handleSend BEFORE reaching the build pipeline; this catches resume flows.
-      const chatOnly = !usePlan && fixRound === 0 && imgs.length === 0 && isConversational(text);
+      // ONE decision per request: when the router already decided this message is
+      // a BUILD (routedAsBuild), that decision is final — this path must never
+      // re-classify the same text and silently disagree with it. The local
+      // heuristic remains only as the safety net for entry points that have no
+      // routing decision (resume/reconnect flows).
+      const chatOnly = !routedAsBuild && !usePlan && fixRound === 0 && imgs.length === 0 && isConversational(text);
       const placeholderNote =
         project.files.length === 0
           ? " The preview is still showing the starter placeholder (“Your app starts here”) because no files exist yet."
@@ -3350,7 +3355,7 @@ export default function WorkspacePage() {
           queueLogSinkRef.current = (line) => updateQueue((q) => appendItemLog(q, manualId, line));
           queueServerJobSinkRef.current = (serverJobId) => updateQueue((q) => setItemServerJob(q, manualId, serverJobId));
           try {
-            await runBuild(text, false, imgs);
+            await runBuild(text, false, imgs, 0, true);
           } finally {
             queueLogSinkRef.current = null;
             queueServerJobSinkRef.current = null;
@@ -3360,7 +3365,7 @@ export default function WorkspacePage() {
           }
           return;
         }
-        await runBuild(text, decision.usePlan, imgs);
+        await runBuild(text, decision.usePlan, imgs, 0, true);
         return;
       }
       await runChat(text, decision.mode as Exclude<MessageMode, "BUILD">);
