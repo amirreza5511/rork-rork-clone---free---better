@@ -2,13 +2,14 @@ import type { McpServer } from "@/lib/mcp";
 import { callMcpTool } from "@/lib/mcp";
 import type { MemoryCategory } from "@/lib/memory";
 import { memoryPromptBlock } from "@/lib/memory";
-import type { ChatEndpoint } from "@/lib/providers";
+import type { ChatEndpoint, ProviderId } from "@/lib/providers";
 import {
   ensurePaidConsent,
   fallbackChain,
   isPaidProvider,
   loadProviderSettings,
   markProviderCooldown,
+  markProviderDeadModel,
   providerDisabledReason,
   resolveChatEndpoint,
   vaultPromptBlock,
@@ -653,6 +654,38 @@ export function isPermanentProviderError(message: string): boolean {
 /** Quota-429 detector — drives the temporary provider cooldown (e.g. Gemini). */
 function isQuotaError(message: string): boolean {
   return /HTTP 429\b/.test(message) && /quota|exhaust|exceeded|RESOURCE_EXHAUSTED/i.test(message);
+}
+
+/**
+ * Dead-model detector: HTTP 404 from a chat completion means the CONFIGURED
+ * MODEL does not exist on this account. Waiting cannot fix it, so unlike a
+ * quota cooldown this is remembered until the model is changed.
+ */
+function isDeadModelError(message: string): boolean {
+  return /HTTP 404\b/.test(message);
+}
+
+/**
+ * ONE place that turns a real provider failure into a routing consequence, so
+ * chat and build can never learn different lessons from the same error:
+ *  - quota-429 → 6h cooldown (temporary, auto-expires)
+ *  - 404       → dead-model quarantine (permanent until the model is changed)
+ * Returns a short human note when the failure changed future routing.
+ */
+export function recordProviderFailure(
+  provider: ProviderId,
+  model: string,
+  message: string,
+): string | null {
+  if (isQuotaError(message)) {
+    markProviderCooldown(provider, 6 * 3600_000, "free-tier quota exhausted (HTTP 429) — auto re-enabled after cooldown");
+    return `${provider} is in a 6h cooldown — free-tier quota exhausted`;
+  }
+  if (isDeadModelError(message)) {
+    markProviderDeadModel(provider, model, "HTTP 404 — model not available on this account");
+    return `${provider} skipped from now on — model "${model}" does not exist on this account (change it in Settings to re-enable)`;
+  }
+  return null;
 }
 
 /** Per-file/total context budget for chat mode — every file is sent, big ones truncated honestly. */
@@ -2188,8 +2221,9 @@ export async function streamChat(
     } catch (err) {
       if ((err as Error).name === "AbortError") throw err;
       const msg = (err as Error).message || String(err);
-      if (isQuotaError(msg)) {
-        markProviderCooldown(endpoint.provider, 6 * 3600_000, "free-tier quota exhausted (HTTP 429) — auto re-enabled after cooldown");
+      const routingNote = recordProviderFailure(endpoint.provider, endpoint.model, msg);
+      if (routingNote) {
+        callbacks.onEvent?.({ type: "tool_end", tool: "provider", detail: routingNote });
       }
       errors.push(`${endpoint.label} (${endpoint.model}): ${msg.slice(0, 200)}`);
       callbacks.onEvent?.({ type: "tool_error", tool: "chat", detail: `${endpoint.label} failed: ${msg.slice(0, 160)}` });
@@ -3129,8 +3163,9 @@ export async function streamBuild(
           // Quota-429 additionally puts the provider into a 6h cooldown so the
           // next build's chain skips it up front (e.g. Gemini while exhausted).
           if (isPermanentProviderError(lastError)) {
-            if (isQuotaError(lastError)) {
-              markProviderCooldown(endpoint.provider, 6 * 3600_000, "free-tier quota exhausted (HTTP 429) — auto re-enabled after cooldown");
+            const routingNote = recordProviderFailure(endpoint.provider, endpoint.model, lastError);
+            if (routingNote) {
+              callbacks.onEvent?.({ type: "tool_end", tool: "provider", detail: routingNote });
             }
             callbacks.onEvent?.({
               type: "tool_error",

@@ -473,10 +473,65 @@ export function clearProviderCooldowns(): void {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Dead-model quarantine (learned, not hardcoded)                      */
+/* ------------------------------------------------------------------ */
+
+const DEAD_KEY = "aun.providerDead.v1";
+
+/** In-memory mirror so the quarantine works even when localStorage is unavailable. */
+let deadMemory: Record<string, { model: string; reason: string; at: number }> = {};
+
+function loadDead(): Record<string, { model: string; reason: string; at: number }> {
+  try {
+    const raw = localStorage.getItem(DEAD_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, { model: string; reason: string; at: number }>) : { ...deadMemory };
+  } catch {
+    return { ...deadMemory };
+  }
+}
+
+/**
+ * Records that a provider's CONFIGURED MODEL does not exist on this account
+ * (confirmed HTTP 404). Unlike a cooldown this never expires on a timer,
+ * because waiting cannot bring a deleted model back — but it is keyed BY MODEL,
+ * so changing the model in Settings automatically un-quarantines the provider.
+ *
+ * This is what stops a retired model (e.g. `gemini-2.5-flash`) from burning a
+ * failed network attempt at the head of the chain on every single request.
+ */
+export function markProviderDeadModel(id: ProviderId, model: string, reason: string): void {
+  if (!model) return;
+  const all = loadDead();
+  all[id] = { model, reason, at: Date.now() };
+  deadMemory = all;
+  try {
+    localStorage.setItem(DEAD_KEY, JSON.stringify(all));
+  } catch {
+    // memory mirror already updated
+  }
+}
+
+/** The quarantined model record for a provider, or null when nothing is quarantined. */
+export function providerDeadModel(id: ProviderId): { model: string; reason: string; at: number } | null {
+  return loadDead()[id] ?? null;
+}
+
+/** Clears the dead-model quarantine (Settings / tests). */
+export function clearProviderDeadModels(): void {
+  deadMemory = {};
+  try {
+    localStorage.removeItem(DEAD_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Why a provider must be skipped in the AUTOMATIC chain right now — null when
  * usable. Pure routing rule (regression-tested):
  *  - Cerebras: disabled while its configured model is a confirmed HTTP-404 model
+ *  - any provider: skipped while its CURRENT model is quarantined as dead (404)
  *  - any provider: skipped while a quota cooldown is active (e.g. Gemini 429)
  *  - Groq: skipped for requests exceeding its free-tier size limit (HTTP 413)
  */
@@ -487,6 +542,13 @@ export function providerDisabledReason(
 ): string | null {
   if (id === "cerebras" && CEREBRAS_BROKEN_MODELS.has(s.vault.cerebrasModel || "llama-3.3-70b")) {
     return "disabled — configured model returns HTTP 404 on this account; set a valid Cerebras model in Settings to re-enable";
+  }
+  // Learned quarantine: this exact model already answered HTTP 404. Only skip
+  // while the model is STILL the configured one — picking a different model in
+  // Settings re-enables the provider with no manual reset.
+  const dead = providerDeadModel(id);
+  if (dead && dead.model && dead.model === endpointFor(id, s)?.model) {
+    return `disabled — model "${dead.model}" returned HTTP 404 on this account (${dead.reason}); choose a different model in Settings to re-enable`;
   }
   const cd = providerCooldown(id);
   if (cd) return `cooling down until ${new Date(cd.until).toLocaleTimeString()} — ${cd.reason}`;
